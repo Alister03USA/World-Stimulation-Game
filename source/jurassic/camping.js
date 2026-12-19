@@ -83,7 +83,7 @@ export function gather(g, world, node, tool = false) {
   return result(true, 'Collected ' + node.yield + ' ' + ITEMS[node.item].toLowerCase() + '.');
 }
 export function useTarget(g, world) {
-  if (g.resting) { g.resting = false; return result(true, 'Rest stopped.'); }
+  if (g.resting) { g.sleeping = g.resting = false; return result(true, 'Rest stopped.'); }
   const t = resolveTarget(g, world); if (!t) return result(false, 'Face a nearby resource, spring, cache, campsite, or climbable tree.');
   if (t.kind === 'spring' || t.kind === 'cache') return useSupply(g, t.kind, t);
   if (t.kind === 'resource') return gather(g, world, world.adventure.nodes.find(n => n.id === t.id));
@@ -175,7 +175,12 @@ export function campAction(g, world, type, action, item, quantity = 1) {
     if (!fits(g, RECIPES[type].cost)) return result(false, 'Make room for the returned construction materials.');
     for (const [key, n] of Object.entries(RECIPES[type].cost)) add(g, key, n); delete g.camp[type]; g.resting = false; rebuildCampColliders(g, world); return result(true, 'Structure packed; construction materials returned.');
   }
-  if (type === 'tent' && action === 'rest') { g.resting = !g.resting; return result(true, g.resting ? 'Resting. Movement or E stops rest; the world stays active.' : 'Rest stopped.', { resume: true, save: true }); }
+  if (type === 'tent' && action === 'sleep') {
+    if (g.condition.bleeding || g.condition.fatigue < .01) return result(false, 'Dress bleeding wounds first. Sleep requires some fatigue.');
+    g.sleeping = g.resting = true;
+    return result(true, 'Sleeping lightly. Move or press E to wake.', { resume: true, save: true });
+  }
+  if (type === 'tent' && action === 'rest') { g.sleeping = false; g.resting = !g.resting; return result(true, g.resting ? 'Resting. Movement or E stops rest; the world stays active.' : 'Rest stopped.', { resume: true, save: true }); }
   if (type === 'chest' && ['deposit', 'withdraw'].includes(action) && ITEMS[item] && Number.isInteger(quantity) && quantity > 0 && quantity <= 100) {
     const stored = c.storage[item] || 0, count = Object.values(c.storage).reduce((a, n) => a + n, 0);
     if (action === 'deposit') { if (amount(g, item) < quantity || count + quantity > 100) return result(false, 'Not enough carried items or chest space.'); add(g, item, -quantity); c.storage[item] = stored + quantity; }

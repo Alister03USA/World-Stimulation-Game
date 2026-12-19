@@ -14,7 +14,7 @@ const skinValue = (u, v) => {
   const linear = c => { const s = c / 255; return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4; };
   return dot([...skin.data.subarray(at, at + 3)].map(linear), [.2126, .7152, .0722]);
 };
-for (const name of ['stegosaurus', 'allosaurus', 'cryptoclidus', 'brachiosaurus', 'diplodocus', 'ceratosaurus']) {
+for (const name of ['stegosaurus', 'allosaurus', 'cryptoclidus', 'brachiosaurus', 'diplodocus', 'ceratosaurus', 'ophthalmosaurus', 'liopleurodon', 'fish', 'ammonite', 'belemnite']) {
   const file = await readFile(path.join(assets, name + '.bin')), count = file.readUInt32LE(4), n = file.readUInt32LE(8);
   const vertices = new Float32Array(count * 16), indices = new Uint32Array(n);
   for (let i = 0; i < vertices.length; i++) vertices[i] = file.readFloatLE(16 + i * 4);

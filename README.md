@@ -17,6 +17,14 @@ npm start
 
 Open **http://127.0.0.1:4173**. Choose **Begin expedition**. If pointer lock is unavailable, drag across the world to look around.
 
+## First-person survival update
+
+Choose **Adaptive** for automatic resolution, **High** for full render resolution (up to 1440p), or **Performance** for lower resolution, shorter ground-cover range and cheaper shadows. Adaptive is the default. Press **H** to switch between the minimal view and full objectives/minimap. The pause menu also has this switch. Press **Z** to crouch on land, or use the touch Crouch button. While placing buildings, Z still adjusts distance.
+
+Watch for fresh tracks. Moving quietly reduces how far hunters can spot you. Sprinting can draw a nearby hunter even from behind. You can hear directional calls and footsteps, and breathing gets heavier as stamina falls. Reduced-motion settings suppress camera bob. The HUD shows body temperature, cold and wound alerts. **I** shows wetness and fatigue. Rain and swimming can chill you. Dry off near a burning fire or rest at the tent. Treat a bite in inventory with two fiber. A light sleep in the tent recovers fatigue in real time. Movement, E or a bite wakes you. Food, thirst and predators remain active.
+
+The optional ocean discoveries include Ophthalmosaurus, Liopleurodon, ammonites, belemnites and fish. The six original observations are still the expedition goal. Conditions are saved alongside progress. Earlier saves start with a dry, rested survivor. Tracks and short-lived sounds reset on reload.
+
 ## First expedition
 
 - Search the gold supply marker on the map. It is close to the starting position.
@@ -66,7 +74,7 @@ Version-one saves migrate to version two with empty new inventories and no camp 
 
 ## Scope and accuracy
 
-This is a playable foundation with a bounded region. The visual upgrade adds detailed CC0 Stegosaurus and Brachiosaurus models with color, normal, and roughness maps; continuous sculpted meshes for the other four animals; procedural limb, neck, tail, and breathing motion; dynamic sun shadows; and revised skin and water lighting. These are artistic reconstructions with procedural deformation, not fully rigged motion-captured animals or a photorealism claim. Gathering, defensive tools, cooking, one campsite and selected climbing trees form an optional survival loop. Multiplayer and large streamed worlds are not implemented.
+This is a playable foundation with a bounded region. The visual upgrade adds detailed CC0 Stegosaurus and Brachiosaurus models with color, normal, and roughness maps; continuous sculpted meshes for the other four animals; procedural limb, neck, tail, and breathing motion; dynamic sun shadows; and revised skin and water lighting. The five land dinosaurs use procedural skeletal animation. Their coloration and movement are artistic reconstructions. Gathering, defensive tools, cooking, one campsite and selected climbing trees form an optional survival loop. Multiplayer and large streamed worlds are not implemented.
 
 The five dinosaurs are Late Jurassic animals; Cryptoclidus is a Jurassic marine reptile. Araucarian conifers, ginkgo relatives, cycads, tree ferns, ground ferns, and horsetails represent plant lineages present in the Jurassic, rather than exact fossil species. The fictional region brings organisms together from different places and times. Colors and behavior are artistic approximations. Modern supply crates represent provisions left for the fictional visitor. See [species references and attribution](THIRD_PARTY.md).
 
@@ -76,7 +84,7 @@ Older saves retain their first three observations; discovering the added animals
 
 Every animal journal card includes a full-body portrait rendered offline from its actual game mesh and textures. All six images are embedded, visible before observation, and keep the existing discovery status. Regenerate them with `npm run assets:portraits` after changing animal assets.
 
-Animals accelerate and brake gradually, slow down during turns, and steer around nearby obstacles. Walking phase follows distance traveled, with longer stance periods, lifted swing steps, slope-aligned bodies, and bounded lower-limb contact corrections. Browsing and drinking lower the head; marine animals bank during turns and paddle with their travel rhythm. These remain procedural mesh deformations rather than complete skeletal rigs or inverse kinematics.
+Animals accelerate and brake gradually, slow down during turns, and steer around nearby obstacles. Walking phase follows distance traveled, with longer stance periods, lifted swing steps, slope-aligned bodies, and bounded lower-limb contact corrections. Browsing and drinking lower the head; marine animals bank during turns and paddle with their travel rhythm. Each land animal has a 24-transform skeleton. Two-link inverse kinematics bends the legs toward sampled ground contacts. The neck and five tail segments follow turns, while the predator jaws open during the bite windup. Marine animals retain their separate swimming animation.
 
 The movement pass adds brief stance-foot anchors that compensate for small turns, smoothed gait strength during braking, and short escape targets when an animal stalls. Herd membership is regional, so distant animals do not try to follow a leader across the entire map. Rock and trunk collisions use vertical bounds, including submerged lagoon pinnacles.
 
@@ -105,6 +113,10 @@ The terrain uses shared two-metre height samples in 400 individually culled tile
 | `source/jurassic/movement.js` | Player acceleration, slopes, jumping, collision and swimming |
 | `source/jurassic/spatial.js` | Nearby collision queries and vertical collision bounds |
 | `source/jurassic/plants.js` | Branches, fan leaves, fronds, cycads and segmented horsetails |
+| `source/jurassic/hands.js` | Bare hands, finger shapes, nail and crease detail for offline baking |
+| `source/jurassic/survivor.js` | First-person movement, wrist poses, tool grips and tracks |
+| `source/jurassic/skeleton.js` | Joint transforms, limb weights and leg inverse kinematics |
+| `source/jurassic/cinema.js` | Highlight extraction, bloom and dithering |
 | `source/jurassic/sculpt.js` | Authored continuous animal geometry, baked offline |
 | `source/jurassic/assets.js` | Embedded mesh and texture loading |
 | `source/assets/` | Optimized models, texture maps, source hashes and provenance manifest |
@@ -126,6 +138,8 @@ npm test              # simulation and geometry regression checks
 npm run build         # release index.html
 npm run build:dev     # readable dev.html with development-only viewpoints
 npm run build:abyssal # rebuild the original demo as abyssal.html
+npm run assets:hands # rebuild the bare hands and tool grip
+npm run assets:scales # regenerate scale normals, occlusion, roughness and tone
 npm run assets:sculpt # rebake the four authored animals after editing appearance.js / sculpt.js
 npm run assets:import -- /path/to/glbs # reconvert the two original licensed source GLBs
 npm run assets:portraits # rerender all six journal portraits from the baked meshes
@@ -143,7 +157,7 @@ WebGPU is required; unsupported devices get an on-screen startup message. The re
 
 Allosaurus and Ceratosaurus now have distinct profiled skulls, small inset eyes, nostrils, separate jaws/teeth, finger claws and rigged toes. Ceratosaurus has a blade-shaped nasal horn and small dorsal scutes. Diplodocus has a smaller profiled head, pillar-like feet and a continuous tapered whip tail. Cryptoclidus has a flattened torso, small head and four hydrofoil-shaped flippers with separate stroke/twist deformation. The four journal portraits are regenerated from these actual game models.
 
-The embedded [CC0 reptile skin photo](https://opengameart.org/content/reptile-skin) supplies surface variation without runtime downloads; animal colors and skin patterns remain artistic reconstructions. Provenance and anatomical reference links are in `source/assets/appearance-sources.json` and `THIRD_PARTY.md`. To reimport the original photo, run `node tools/prepare-skin.mjs /path/to/lizard_skin.png` from `source/`, then bake meshes, render portraits and build. This is procedural deformation, not a complete skeletal rig.
+The embedded [CC0 reptile skin photo](https://opengameart.org/content/reptile-skin) supplies surface variation without runtime downloads; animal colors and skin patterns remain artistic reconstructions. Provenance and anatomical reference links are in `source/assets/appearance-sources.json` and `THIRD_PARTY.md`. To reimport the original photo, run `node tools/prepare-skin.mjs /path/to/lizard_skin.png` from `source/`, then bake meshes, render portraits and build. The land animals also use generated scale relief and roughness maps. Choose **High** for full-resolution rendering and subtle bloom. Adaptive can turn bloom off as resolution drops, and Performance skips it.
 
 ## Jurassic forest and landscape detail
 

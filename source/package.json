@@ -8,6 +8,8 @@
     "build:readable": "node build-jurassic.mjs --dev",
     "build:dev": "node build-jurassic.mjs --dev",
     "build:abyssal": "node build.mjs --abyssal",
+    "assets:hands": "node tools/bake-sculpts.mjs hand-open hand-grip",
+    "assets:scales": "node tools/bake-scales.mjs",
     "assets:sculpt": "node tools/bake-sculpts.mjs",
     "assets:portraits": "node tools/render-portraits.mjs",
     "assets:import": "node tools/prepare-assets.mjs",

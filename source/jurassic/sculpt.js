@@ -31,9 +31,16 @@ function chain(parts, points, radii, squash = 1) {
   }
 }
 function eye(g, p, side, size = .085) {
-  g.ellipsoid(p, [size * .48, size, size], [.035, .025, .018], 0, 2);
-  g.ellipsoid([p[0] + side * size * .28, p[1], p[2] - .008], [size * .24, size * .68, size * .68], [.65, .42, .12], 0, 2);
-  g.ellipsoid([p[0] + side * size * .45, p[1], p[2] - .01], [size * .10, size * .49, size * .25], [.008, .012, .01], 0, 2);
+  const begin = g.vertices.length;
+  g.ellipsoid(p, [size * .48, size, size], [.031, .019, .009], 0, 3);
+  g.ellipsoid([p[0]+side*size*.28,p[1],p[2]-.006], [size*.27,size*.76,size*.75], [.44,.222,.046], 0, 3);
+  g.ellipsoid([p[0]+side*size*.49,p[1],p[2]-.009], [size*.105,size*.43,size*.36], [.005,.004,.003], 0, 3);
+  for (let i=begin;i<g.vertices.length;i+=16) {
+    const y=(g.vertices[i+1]-p[1])/size, z=(g.vertices[i+2]-p[2])/size;
+    const streak=.8+.19*Math.sin(Math.atan2(y,z)*41)+.14*Math.cos(z*32);
+    for (let k=6;k<=8;k++) g.vertices[i+k]*=streak;
+    g.vertices[i+11]=11;
+  }
 }
 
 // Facial accessories share the head rig; -99 excludes teeth, eyes and keratin from skin projection.
@@ -47,19 +54,39 @@ function skull(g, sections, color, rig) {
     const [z, y, w, h] = sections[k], prev = sections[Math.max(0, k - 1)], next = sections[Math.min(sections.length - 1, k + 1)];
     for (let j = 0; j <= sides; j++) {
       const a = j / sides * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), x = Math.sign(c) * Math.abs(c) ** .72, v = Math.sign(s) * Math.abs(s) ** .72;
-      const n = [x / w, v / h, -(next[1] - prev[1] + v * (next[3] - prev[3])) / Math.max(.001, Math.abs(next[0] - prev[0])) / h], len = Math.hypot(...n);
+      // Superellipse gradient perpendicular to both the ring and its longitudinal tangent.
+      const nx = Math.sign(c) * Math.abs(c) ** 1.28 / w, ny = Math.sign(s) * Math.abs(s) ** 1.28 / h;
+      const dx = x * (next[2] - prev[2]), dy = next[1] - prev[1] + v * (next[3] - prev[3]);
+      const n = [nx, ny, -(nx * dx + ny * dy) / (next[0] - prev[0])], len = Math.hypot(...n);
       g.vertex([x * w, y + v * h, z], n.map(q => q / len), color, rig.joint, [0, 0], rig.pivot, rig.weight);
-      if (k && j) { const b = base + k * (sides + 1) + j; g.quad(b, b - 1, b - sides - 2, b - sides - 1); }
+      if (k && j) { const b = base + k * (sides + 1) + j; g.quad(b, b - sides - 1, b - sides - 2, b - 1); }
     }
   }
-  for (const k of [0, sections.length - 1]) { const [z, y] = sections[k], c = g.vertex([0, y, z], [0, 0, k ? -1 : 1], color, rig.joint, [0, 0], rig.pivot, rig.weight); for (let j = 0; j < sides; j++) g.tri(c, base + k * 25 + j, base + k * 25 + j + 1); }
+  for (const k of [0, sections.length - 1]) {
+    const [z, y] = sections[k], center = g.vertex([0, y, z], [0, 0, k ? -1 : 1], color, rig.joint, [0, 0], rig.pivot, rig.weight);
+    for (let j = 0; j < sides; j++) {
+      const b = base + k * (sides + 1) + j;
+      g.tri(center, k ? b + 1 : b, k ? b : b + 1);
+    }
+  }
 }
 function paint(g, species) {
   const palettes = [[[.29, .31, .17], [.57, .49, .32]], [[.36, .20, .12], [.62, .47, .29]], [[.29, .32, .25], [.57, .53, .40]], [[.10, .25, .25], [.53, .59, .48]]], [back, belly] = palettes[species];
   for (let i = 0; i < g.vertices.length; i += 16) {
     if (g.vertices[i + 10] === -99) continue;
-    const y = g.vertices[i + 1], z = g.vertices[i + 2], underside = sstep(.05, -.8, g.vertices[i + 4]), bands = .82 + .18 * Math.sin(z * (species === 2 ? 1.6 : 3.2) + y * 1.8) ** 6;
-    for (let c = 0; c < 3; c++) g.vertices[i + 6 + c] = mix(back[c] * bands, belly[c], underside * .85);
+    const x = g.vertices[i], y = g.vertices[i+1], z = g.vertices[i+2], ny = g.vertices[i+4];
+    const underside = sstep(.08,-.81,ny);
+    const q = z*(species===2 ? 1.61 : species===1 ? 4.76 : 3.48);
+    const warp = Math.sin(y*4.2+z*2.31)*.53+Math.sin(z*7.1-x*3)*.32+Math.sin(x*16+y*11)*.14;
+    const stripe = Math.sin(q+y*.91+warp)*.68 + Math.cos(q*2.13-y*1.31)*.27;
+    const dorsal = sstep(-.56,.58,ny+.23*Math.sin(q*2.4+y*2.6));
+    const bars = sstep(.05,.72,stripe)*(.16+.68*dorsal);
+    const mottling = .94+.08*Math.sin(x*13.7+z*7.3)*Math.cos(y*9.2-z*4.13);
+    const pigment = [ [.215,.18,.098], [.31,.128,.061], [.15,.192,.15], back ][species];
+    for (let k=0;k<3;k++) {
+      const side = mix(pigment[k],back[k],.23)*(1-.55*bars-.19*dorsal);
+      g.vertices[i+6+k]=mix(side,belly[k]*.79,underside*.85)*mottling;
+    }
   }
 }
 

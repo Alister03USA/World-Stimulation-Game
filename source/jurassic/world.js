@@ -10,6 +10,9 @@ import { makeConifer, makeFern, makeCycad, makeGinkgo, makeHorsetail } from './p
 import { forestHabitat, detailHash, FOREST_GROVES } from './habitat.js';
 import { dressLandscape } from './landscape.js';
 import { addAdventureWorld } from './adventure-world.js';
+import { addOceanWorld } from './ocean.js';
+export const REQUIRED_SPECIES = [0, 1, 2, 3, 4, 5];
+export const requiredObserved = game => REQUIRED_SPECIES.filter(id => game.discovered.includes(id)).length;
 
 export const SPECIES = [
   { name: 'Stegosaurus', mesh: 'stego', role: 'browser', kind: 'Herbivore', material: 1, radius: 5.5, viewHeight: 2, detail: 'A Late Jurassic plated browser with a small head and four tail spikes. Keep clear of its tail.', color: '#c7d59b' },
@@ -17,7 +20,9 @@ export const SPECIES = [
   { name: 'Cryptoclidus', mesh: 'crypto', role: 'marine', kind: 'Marine reptile', material: 3, radius: 5, viewHeight: 0, detail: 'A Middle Jurassic plesiosaur propelled by four flippers. A marine reptile, not a dinosaur.', color: '#8ed1cf' },
   { name: 'Brachiosaurus', mesh: 'brachio', role: 'giant', kind: 'High browser', material: 2, radius: 16, viewHeight: 7, detail: 'A Late Jurassic sauropod with long forelimbs and an elevated neck. Its reconstruction remains partly uncertain.', color: '#d6c69a' },
   { name: 'Diplodocus', mesh: 'diplo', role: 'giant', kind: 'Low browser', material: 3, radius: 16, viewHeight: 3, detail: 'A Late Jurassic sauropod with a low, long neck, small head and whip-like tail. Watch the whole herd from a distance.', color: '#b1c6a1' },
-  { name: 'Ceratosaurus', mesh: 'cerato', role: 'hunter', kind: 'Predator', material: 3, radius: 4, viewHeight: 2.4, detail: 'A Late Jurassic carnivore with a nasal horn and a line of small bony scutes on its back.', color: '#d9ab8b' }
+  { name: 'Ceratosaurus', mesh: 'cerato', role: 'hunter', kind: 'Predator', material: 3, radius: 4, viewHeight: 2.4, detail: 'A Late Jurassic carnivore with a nasal horn and a line of small bony scutes on its back.', color: '#d9ab8b' },
+  { name: 'Ophthalmosaurus', mesh: 'ophthal', role: 'marine', predator: false, kind: 'Optional marine reptile', material: 0, radius: 4, viewHeight: 0, detail: 'A Jurassic ichthyosaur with large eyes, a streamlined body and vertical tail. It cautiously avoids swimmers and surfaces to breathe.', color: '#a3c9d5' },
+  { name: 'Liopleurodon', mesh: 'liop', role: 'marine', predator: true, kind: 'Optional offshore predator', material: 0, radius: 5, viewHeight: 0, detail: 'A short-necked Jurassic pliosaur, reconstructed here at about seven metres. Its offshore territory is dangerous; retreat toward shallow water.', color: '#d7b48a' }
 ];
 export const FLORA = [
   { name: 'Araucarian conifers', detail: 'Jurassic forests included relatives of monkey-puzzle trees. Tiered woody branches carry dense sprays of narrow leaves.' },
@@ -32,7 +37,24 @@ export function makeWorld() {
   rseed(410);
   const meshes = { tree: makeConifer(), coniferBroad: makeConifer(1), ginkgo: makeGinkgo(), fern: makeFern(), fern_detail: makeFern(false, false, true), treefern: makeFern(true), treefern_detail: makeFern(true, false, true), cycad: makeCycad(), horsetail: makeHorsetail(), weed: makeFern(false, true), ...detailedAnimals() };
   const rock = new Geometry(); rock.mesh(icosphere(2, (x, y, z) => { const r = 1 + (fbm(x * 2, y * 2, z * 2, 2) - 0.5) * 0.5; return [x * r, y * r * 0.8, z * r]; }), [0.34, 0.35, 0.28], 41); meshes.rock = rock.finish();
-  const box = new Geometry(); box.box([0, 0.5, 0], [1.2, 0.8, 0.9], [0.24, 0.18, 0.10]); box.box([0, 0.94, 0], [1.3, 0.13, 0.98], [0.45, 0.37, 0.21]); box.box([0, 1.02, 0], [0.17, 0.03, 0.8], [0.83, 0.72, 0.42]); meshes.cache = box.finish();
+  const box = new Geometry(), iron = [.073,.081,.069], brass = [.49,.32,.119];
+  for (let i=0;i<6;i++) box.box([0,.025+i*.147,0],[1.2,.14,.9],[.24+i*.012,.15+i*.009,.063+i*.005]);
+  for (let i=0;i<5;i++) box.box([0,.89,(i-2)*.194],[1.27,.095,.19],[.38,.26,.128]);
+  for (let i=9;i<box.vertices.length;i+=16) box.vertices[i]=58;
+  for (const x of [-.51,.51]) {
+    box.box([x,.945,0],[.078,.025,.995],iron);
+    for (const side of [-1,1]) {
+      box.box([x,.44,side*.466],[.078,1.02,.035],iron);
+      for (const y of [.09,.71,.89]) box.ellipsoid([x,y,side*.489],[.014,.014,.009],brass,0,1);
+    }
+  }
+  for (const s of [-1,1]) {
+    box.box([0,.795,s*.473],[.19,.223,.045],iron); box.box([0,.785,s*.502],[.098,.128,.03],brass);
+    box.box([0,.788,s*.522],[.052,.033,.014],iron);
+    box.tube([[s*.605,.67,-.15],[s*.68,.55,-.11],[s*.68,.55,.11],[s*.605,.67,.15]],.023,iron,0,8);
+  }
+  box.box([0,.943,0],[.15,.012,.63],brass); box.box([0,.944,0],[.61,.013,.15],brass);
+  meshes.cache = box.finish();
   const objects = [], colliders = [];
   for (const tile of makeTerrainTiles()) { meshes[tile.name] = tile.mesh; objects.push({ mesh: tile.name, x: tile.x, y: tile.y, z: tile.z }); }
   const add = (mesh, x, z, scale = 1, yaw = 0, extra = {}) => { const o = { mesh, x, y: ground(x, z), z, scale, yaw, ...extra }; objects.push(o); return o; };
@@ -122,12 +144,12 @@ export function makeWorld() {
   for (const name of ['rock', 'spire']) { let radius = 0, top = 0; const v = meshes[name].vertices; for (let i = 0; i < v.length; i += 16) { radius = Math.max(radius, Math.hypot(v[i], v[i + 2])); top = Math.max(top, v[i + 1]); } bounds[name] = { radius, top }; }
   for (const c of colliders) { if (Number.isFinite(c.top) && Number.isFinite(c.bottom)) continue; const o = lookup.get(`${c.x},${c.z}`), bound = o && bounds[o.mesh], scale = o?.scale || 1; if (bound) c.radius = bound.radius * scale; c.bottom = ground(c.x, c.z) - .6; c.top = ground(c.x, c.z) + (o ? (bound?.top || modelHeights[o.mesh] || 14) * scale : 14); }
   const world = { meshes, objects, colliders: indexColliders(colliders), springY };
-  addAdventureWorld(world, [...clearings, ...regionalClearings], routes); return world;
+  addAdventureWorld(world, [...clearings, ...regionalClearings], routes); addOceanWorld(world); return world;
 }
 
 export function makeCreatures() {
   const list = [];
-  const add = (species, x, z, scale, yaw, herd = 'coast-' + species) => list.push({ id: list.length, herd, species, mesh: SPECIES[species].mesh, role: SPECIES[species].role, material: SPECIES[species].material, radius: SPECIES[species].radius, x, z, y: SPECIES[species].role === 'marine' ? -4 : ground(x, z), homeX: x, homeZ: z, scale, yaw, pitch: 0, roll: 0, phase: list.length * 1.9, gait: list.length * 1.9, gaitStrength: 0, anchors: [], footDrift: new Array(8).fill(0), stuckTime: 0, recoverTime: 0, escapeTarget: null, avoidYaw: undefined, stride: species === 3 ? 1.5 : species === 4 ? 1.25 : 1, stepHeight: species === 3 ? .24 : .18, feet: [0, 0, 0, 0], bodyRadius: (species === 3 ? 1.7 : species === 4 ? 1.4 : .8) * scale, state: 'Resting', speed: 0, timer: 2 + list.length % 4 * 3, decisions: 0, cooldown: 0, memory: 0, searchTime: 0, attackWindup: 0, headPose: 0, thirst: .25 + list.length % 3 * .06, drinkTime: 0, targetX: x, targetZ: z });
+  const add = (species, x, z, scale, yaw, herd = 'coast-' + species) => list.push({ id: list.length, herd, species, mesh: SPECIES[species].mesh, role: SPECIES[species].role, material: SPECIES[species].material, radius: SPECIES[species].radius, x, z, y: SPECIES[species].role === 'marine' ? -4 : ground(x, z), homeX: x, homeZ: z, scale, yaw, pitch: 0, roll: 0, phase: list.length * 1.9, gait: list.length * 1.9, gaitStrength: 0, lookYaw: 0, turnRate: 0, anchors: [], footDrift: new Array(8).fill(0), stuckTime: 0, recoverTime: 0, escapeTarget: null, avoidYaw: undefined, stride: species === 3 ? 2.95 : species === 4 ? 2.45 : species === 0 ? 1.48 : species === 1 || species === 5 ? 2.32 : 1, stepHeight: species === 3 ? .24 : .18, feet: [0, 0, 0, 0], bodyRadius: (species === 3 ? 1.7 : species === 4 ? 1.4 : .8) * scale, state: 'Resting', speed: 0, timer: 2 + list.length % 4 * 3, decisions: 0, cooldown: 0, memory: 0, searchTime: 0, attackWindup: 0, headPose: 0, breathAt: null, breathHold: 0, investigation: 0, thirst: .25 + list.length % 3 * .06, drinkTime: 0, targetX: x, targetZ: z });
   add(0, 42, 16, 1, -1.1); add(0, 33, 4, .83, .8); add(0, 48, 7, .58, -.3);
   add(1, -27, -22, 1.05, 0.5);
   add(2, 132, 25, 1.3, 1.4); add(2, 141, 38, 0.9, 0.4);
@@ -137,5 +159,7 @@ export function makeCreatures() {
   for (const [species, x, z, count, herd] of [[0, -300, 40, 3, 'river-stego'], [4, -310, 90, 3, 'river-diplo'], [0, -180, 250, 3, 'marsh-stego'], [5, -125, 235, 1, 'marsh-hunter'], [3, -350, -220, 3, 'upland-brachio'], [1, -305, -300, 1, 'upland-hunter'], [4, -410, -140, 2, 'western-diplo'], [2, 330, 170, 3, 'lagoon-marine'], [2, 160, 140, 2, 'outer-marine']]) {
     for (let i = 0; i < count; i++) add(species, x + Math.sin(i * 2.4) * 9, z + i * 8, i ? .72 + i * .06 : 1.04, i * .7, herd);
   }
+  add(6, 267, 150, 1, .5, 'lagoon-ichthyosaur'); add(6, 340, 218, .85, -.7, 'outer-ichthyosaur'); add(7, 445, 205, 1, 0, 'shelf-hunter');
+  for (const c of list) if (c.role === 'marine') { c.y = Math.max(ground(c.x, c.z) + 2, c.species === 7 ? -12 : c.species === 6 ? -7 : -4); c.renderYaw = -c.yaw; }
   return list;
 }

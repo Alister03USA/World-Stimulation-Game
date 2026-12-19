@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const bundle = await build({ stdin: { contents: "export * from './jurassic/simulation.js'; export * from './jurassic/world.js'; export * from './jurassic/renderer.js'; export * from './jurassic/assets.js'; export * from './jurassic/terrain.js'; export * from './jurassic/wildlife.js'; export * from './jurassic/spatial.js'; export * from './jurassic/habitat.js'; export * from './jurassic/landscape.js'; export * from './jurassic/camping.js'; export * from './jurassic/adventure-world.js'; export * from './jurassic/weather.js';", resolveDir: root }, write: false, bundle: true, format: 'cjs', platform: 'node', target: 'es2022', loader: { '.bin': 'binary', '.jpg': 'dataurl', '.png': 'dataurl' }, define: { __DEV__: 'false' },
+const bundle = await build({ stdin: { contents: "export * from './jurassic/skeleton.js'; export * from './jurassic/simulation.js'; export * from './jurassic/world.js'; export * from './jurassic/renderer.js'; export * from './jurassic/assets.js'; export * from './jurassic/terrain.js'; export * from './jurassic/wildlife.js'; export * from './jurassic/spatial.js'; export * from './jurassic/habitat.js'; export * from './jurassic/landscape.js'; export * from './jurassic/camping.js'; export * from './jurassic/adventure-world.js'; export * from './jurassic/weather.js'; export * from './jurassic/ocean.js';", resolveDir: root }, write: false, bundle: true, format: 'cjs', platform: 'node', target: 'es2022', loader: { '.bin': 'binary', '.jpg': 'dataurl', '.png': 'dataurl' }, define: { __DEV__: 'false' },
   plugins: [{ name: 'abyssal-math', setup(b) { b.onLoad({ filter: /[\\/]src[\\/]math\.js$/ }, ({ path: p }) => ({ contents: readFileSync(p, 'utf8') + '\nexport { Mesh, icosphere, surfaceNets, sampler3, rnd, rr, rseed, vnoise, fbm, clamp, mix, sstep };', loader: 'js' })); } }] });
 const module = { exports: {} }; new Function('module', 'exports', bundle.outputFiles[0].text)(module, module.exports);
 const { newGame, movePlayer, updateSurvival, updateCreatures, interact, eat, inspect, ground, makeCreatures, makeWorld, saveGame, loadGame, SAVE_KEY, DAY_SECONDS, CACHE, SPRING, SPECIES, FLORA, writeLightMatrix, detailedAnimals, unpackMesh, writeTransform } = module.exports;
@@ -96,16 +96,16 @@ test('release excludes development fixtures and preserves the upstream license a
   assert.ok(html.includes('Permission is hereby granted, free of charge'));
   assert.ok(readFileSync(path.join(root, '..', 'abyssal.html'), 'utf8').includes('Abyssal Garden'));
 });
-test('the procedural world builds finite indexed geometry and all six species', () => {
+test('the procedural world builds finite indexed geometry and the original plus optional species', () => {
   const w = testWorld(); assert.ok(w.objects.length > 900); assert.ok(w.colliders.length > 100);
   for (const [name, mesh] of Object.entries(w.meshes)) { assert.ok(mesh.vertices.every(Number.isFinite), name); assert.ok(mesh.indices.every(i => i < mesh.vertices.length / 16), name); }
-  assert.deepEqual([...new Set(makeCreatures().map(c => c.species))], [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual([...new Set(makeCreatures().map(c => c.species))], [0, 1, 2, 3, 4, 5, 6, 7]);
   for (const name of ['tree', 'ginkgo', 'cycad', 'treefern', 'fern', 'horsetail']) assert.ok(w.objects.some(o => o.mesh === name), name);
 });
 
 test('expanded Jurassic catalog uses distinct models and roles', () => {
-  assert.equal(SPECIES.length, 6); assert.equal(FLORA.length, 6);
-  assert.equal(new Set(SPECIES.map(s => s.mesh)).size, 6);
+  assert.equal(SPECIES.length, 8); assert.equal(FLORA.length, 6);
+  assert.equal(new Set(SPECIES.map(s => s.mesh)).size, 8);
   assert.equal(SPECIES[3].name, 'Brachiosaurus'); assert.equal(SPECIES[4].name, 'Diplodocus'); assert.equal(SPECIES[5].name, 'Ceratosaurus');
   const animals = makeCreatures();
   for (const c of animals) { assert.equal(c.role, SPECIES[c.species].role); assert.equal(c.material, SPECIES[c.species].material); }
@@ -265,7 +265,7 @@ test('terrain tiles join at the same heights and carry local positions for culli
 });
 
 test('all regional springs and caches work with separate persistent provision cooldowns', () => {
-  const g = newGame(); assert.equal(WATER_SOURCES.length, 4); assert.equal(CACHES.length, 4); assert.equal(LANDMARKS.length, 4);
+  const g = newGame(); assert.equal(WATER_SOURCES.length, 4); assert.equal(CACHES.length, 4); assert.equal(LANDMARKS.length, 6);
   for (const source of WATER_SOURCES) { placePlayer(g, source.x, source.z); g.thirst = 10; interact(g); assert.equal(g.thirst, 100); }
   for (const cache of CACHES) { placePlayer(g, cache.x, cache.z); const r = g.rations; interact(g); assert.equal(g.rations, r + 2); interact(g); assert.equal(g.rations, r + 2); }
   const memory = new Map(), storage = { setItem: (k, v) => memory.set(k, v), getItem: k => memory.get(k) }; saveGame(g, storage); const restored = loadGame(storage);
@@ -456,6 +456,49 @@ test('held tools stay ahead and to the right at every player heading', () => {
     const matrix = new Float32Array(36); writeTransform(matrix, 0, tool); const fx = -matrix[8], fz = -matrix[10]; assert.ok(fx * Math.sin(yaw) - fz * Math.cos(yaw) > .7);
   }
 });
+test('bare hands mirror skin, preserve nails and bound the mesh budget', () => {
+  const {leftHand, rightHand, grip} = campWorld().meshes;
+  for (const mesh of [leftHand,rightHand,grip]) {
+    assert.ok(mesh.vertices.every(Number.isFinite));
+    assert.ok(mesh.indices.length > 3000 && mesh.indices.length <= 31000);
+    assert.ok(mesh.indices.every(i => i*16 < mesh.vertices.length));
+    let nails = 0;
+    for (let i=0; i<mesh.vertices.length; i+=16) {
+      assert.equal(mesh.vertices[i+9],56);
+      if (mesh.vertices[i+10] > 0) nails++;
+    }
+    assert.ok(nails>50);
+  }
+  for (let i=0; i<leftHand.vertices.length; i+=16) {
+    assert.equal(leftHand.vertices[i],-rightHand.vertices[i]);
+    assert.equal(leftHand.vertices[i+3],-rightHand.vertices[i+3]);
+  }
+  const v = grip.vertices;
+  for (let i=0; i<v.length; i+=16) {
+    if (Math.abs(v[i+2])<.05) assert.ok(Math.hypot(v[i],v[i+1]-.007) > .0265);
+  }
+});
+test('bare hands curl on collection and the grip tracks tool rotations throughout a swing', () => {
+  const w = campWorld(), a = w.adventure, g = newGame(), view = {...g.player, speed:0, sway:0};
+  const [left,right,grip] = a.field.hands;
+  camp.syncAdventure(g,w,view);
+  assert.ok(left.active && right.active && !grip.active);
+  const rest = right.phase, height = right.y;
+  g.toolMotion = .125; camp.syncAdventure(g,w,view);
+  assert.ok(right.phase<rest-.4 && right.y>height+.08);
+  for (const tool of ['spear','hatchet']) for (const motion of [0,.225,.45]) {
+    g.equipped = tool; g.tools[tool] = true; g.toolMotion = motion;
+    camp.syncAdventure(g,w,view);
+    const item = a.tools[tool];
+    assert.ok(grip.active && item.active && !left.active && !right.active);
+    for (const k of ['x','y','z','pitch','yaw','turn','bank']) assert.equal(grip[k],item[k]);
+  }
+  g.player.swimming = true; camp.syncAdventure(g,w,view);
+  assert.ok(left.active && right.active && !grip.active && !a.tools.hatchet.active);
+  g.player.swimming = false; g.player.climb = {height:1}; camp.syncAdventure(g,w,view);
+  assert.ok(left.active && right.active && !grip.active && left.phase !== right.phase);
+  g.dead = true; camp.syncAdventure(g,w,view); assert.ok(a.field.hands.every(o => !o.active));
+});
 test('new expeditions clear campsite instances, previews, depletion and dynamic collisions', () => {
   const w = campWorld(), g = stocked(); buildAt(g, w, findSite(g, w)); g.depleted = ['starter-0']; camp.syncAdventure(g, w); assert.ok(w.adventure.built.tent.active);
   const fresh = newGame(); camp.rebuildCampColliders(fresh, w); camp.syncAdventure(fresh, w); assert.equal(w.colliders.length, w.adventure.staticColliders.length);
@@ -517,4 +560,188 @@ test('weather uniforms retain existing fire and light slots without overflowing 
   const { weatherAt, writeWeather } = module.exports, uniforms = new Float32Array(76).fill(-1), weather = weatherAt(255);
   writeWeather(uniforms, weather, 0); assert.ok(uniforms.subarray(0, 64).every(v => v === -1));
   assert.equal(uniforms[68], 255); assert.equal(uniforms[72], 0); assert.ok(uniforms.every(Number.isFinite));
+});
+
+test('ocean habitats add fixed populations and keep dressing on accessible seabed', () => {
+  const w = testWorld(), { animals, habitats } = w.ocean;
+  assert.equal(animals.filter(o => o.kind === 'fish').length, 72); assert.equal(animals.filter(o => o.kind === 'ammonite').length, 12); assert.equal(animals.filter(o => o.kind === 'belemnite').length, 16);
+  assert.equal(new Set(animals.map(o => o.id)).size, 100); assert.equal(habitats.length, 3);
+  for (const h of habitats) assert.ok(w.ocean.objects.filter(o => ['algae', 'shell', 'urchin'].includes(o.mesh) && Math.hypot(o.x - h.x, o.z - h.z) <= h.radius).length > 10, h.name);
+  for (const o of animals) assert.ok(o.y > ground(o.x, o.z) + .6 && o.y < 0, o.id);
+  assert.equal(makeCreatures().length, 35); assert.ok(ground(445, 205) < -8);
+});
+
+test('schooling stays bounded, scatters from swimmers and resets existing instance references', () => {
+  const w = testWorld(), g = newGame(), o = w.ocean.animals[0], reference = o; Object.assign(g.player, { x: o.x + .1, y: o.y, z: o.z });
+  module.exports.stepOcean(g, w, [], .1); assert.ok(o.panic > 0); g.player.y = 2;
+  for (let i = 0; i < 1800; i++) { g.elapsed += 1 / 60; module.exports.stepOcean(g, w, [], 1 / 60); }
+  for (const a of w.ocean.animals) { assert.ok(Math.hypot(a.x - a.homeX, a.z - a.homeZ) < 17.1); assert.ok(a.y >= ground(a.x, a.z) + .6); assert.equal(a.panic, 0); }
+  const x = o.x; g.dead = true; module.exports.stepOcean(g, w, [], 2); assert.equal(o.x, x);
+  module.exports.resetOcean(w); assert.equal(w.ocean.animals[0], reference); assert.equal(o.x, o.initial.x); assert.equal(o.panic, 0);
+});
+
+test('Ophthalmosaurus avoids swimmers without attacking and periodically breathes at the surface', () => {
+  const g = newGame(), c = makeCreatures().find(c => c.species === 6); Object.assign(g.player, { x: c.x, y: c.y, z: c.z - 2 });
+  updateCreatures(g, [c], .1, []); assert.equal(c.state, 'Moving away'); assert.equal(g.health, 100);
+  c.breathAt = 0;
+  let surfaced = false, breathed = false;
+  for (let i = 0; i < 1000; i++) { g.elapsed += .016; updateCreatures(g, [c], .016, []); surfaced ||= c.state === 'Surfacing'; breathed ||= c.state === 'Breathing'; }
+  assert.ok(surfaced && breathed); assert.ok(c.breathAt > g.elapsed); assert.equal(g.health, 100);
+});
+
+test('Liopleurodon investigates, telegraphs bites and respects damage and cooldown', () => {
+  const g = newGame(), c = makeCreatures().find(c => c.species === 7); Object.assign(g.player, { x: c.x, y: c.y, z: c.z - 2 }); c.breathAt = 100; c.yaw = 0;
+  updateCreatures(g, [c], .1, []); assert.equal(c.state, 'Investigating'); assert.equal(g.health, 100);
+  c.investigation = 2.5; c.attackWindup = 0; updateCreatures(g, [c], .84, []); assert.equal(g.health, 100); assert.equal(c.state, 'Attacking');
+  updateCreatures(g, [c], .02, []); assert.equal(g.health, 80); assert.equal(c.cooldown, 3.5);
+  updateCreatures(g, [c], 1, []); assert.equal(g.health, 80); assert.ok(c.speed <= 4.2);
+});
+
+test('offshore predator abandons shallow-water targets and stays within its home leash', () => {
+  const g = newGame(), c = makeCreatures().find(c => c.species === 7); c.breathAt = 1000; c.memory = 5; c.attackWindup = .8;
+  Object.assign(g.player, { x: 112, z: 35, y: -.5 }); updateCreatures(g, [c], .1, []); assert.equal(c.memory, 0); assert.equal(c.attackWindup, 0); assert.equal(g.health, 100);
+  c.x = c.homeX + 63; c.yaw = Math.PI / 2; c.targetX = c.x + 20; c.targetZ = c.z;
+  for (let i = 0; i < 300; i++) updateCreatures(g, [c], .016, []);
+  assert.ok(Math.hypot(c.x - c.homeX, c.z - c.homeZ) <= 65);
+});
+
+test('underwater observations share facing and solid-rock obstruction checks', () => {
+  const w = testWorld(), g = newGame(), o = w.ocean.animals.find(o => o.kind === 'ammonite');
+  Object.assign(g.player, { x: o.x, y: o.y, z: o.z + 2, yaw: 0, pitch: 0 }); const open = { ocean: { animals: [o] }, colliders: [] };
+  assert.equal(module.exports.inspectOcean(g, open), o); g.player.yaw = Math.PI; assert.equal(module.exports.inspectOcean(g, open), null); g.player.yaw = 0;
+  open.colliders = [{ x: o.x, z: o.z + 1, radius: .4, bottom: o.y - 1, top: o.y + 1 }]; assert.equal(module.exports.inspectOcean(g, open), null);
+  const c = makeCreatures().find(c => c.species === 6); Object.assign(c, { x: o.x, y: o.y, z: o.z }); assert.equal(inspect(g, [c], open.colliders), null);
+});
+
+test('original six observations still win and optional discoveries cannot substitute for one', () => {
+  const g = newGame(); g.elapsed = DAY_SECONDS; g.drank = g.supplied = true; g.discovered = [0, 1, 2, 3, 4, 6, 7]; g.oceanObserved = ['fish', 'ammonite', 'belemnite']; updateSurvival(g, .01); assert.equal(g.won, false);
+  g.discovered.push(5); updateSurvival(g, .01); assert.equal(g.won, true);
+  const original = newGame(); Object.assign(original, { elapsed: DAY_SECONDS, drank: true, supplied: true, discovered: [0, 1, 2, 3, 4, 5] }); updateSurvival(original, .01); assert.equal(original.won, true);
+});
+
+test('version three persists optional discoveries and migrates old camps and observations', () => {
+  const g = stocked(), w = campWorld(), memory = new Map(), storage = { setItem: (k, v) => memory.set(k, v), getItem: k => memory.get(k) };
+  buildAt(g, w, findSite(g, w)); g.depleted = ['starter-0']; g.discovered = [0, 2, 6]; g.oceanObserved = ['fish']; g.elapsed = 255; saveGame(g, storage);
+  const loaded = loadGame(storage, w); assert.deepEqual(loaded.oceanObserved, ['fish']); assert.deepEqual(loaded.discovered, [0, 2, 6]); assert.equal(loaded.camp.tent.x, g.camp.tent.x); assert.equal(loaded.elapsed, 255);
+  const data = JSON.parse(memory.get(SAVE_KEY)); data.version = 2; delete data.oceanObserved; memory.set(SAVE_KEY, JSON.stringify(data)); const migrated = loadGame(storage, w); assert.ok(migrated); assert.deepEqual(migrated.oceanObserved, []); assert.deepEqual(migrated.depleted, ['starter-0']); assert.equal(migrated.camp.tent.x, g.camp.tent.x);
+  data.version = 3; data.oceanObserved = ['invalid']; memory.set(SAVE_KEY, JSON.stringify(data)); assert.equal(loadGame(storage, w), null);
+});
+
+test('dive warnings allow ascent time without altering the existing oxygen budget', () => {
+  const g = newGame(); g.player.y = -25; g.oxygen = 36; assert.equal(module.exports.diveStatus(g).surfaceNow, true);
+  g.oxygen = 100; assert.equal(module.exports.diveStatus(g).surfaceNow, false); const oxygen = g.oxygen; updateSurvival(g, 1); assert.equal(g.oxygen, oxygen - 2.7);
+  g.player.y = .5; g.oxygen = 10; assert.equal(module.exports.diveStatus(g).surfaceNow, false);
+});
+
+test('swimming cannot ascend through bounded overhead rock or descend through its top', () => {
+  const g = newGame(), p = g.player; Object.assign(p, { x: 130, z: 34, y: -4, swimming: true, vy: 0 });
+  const roof = [{ x: p.x, z: p.z, radius: 2, bottom: -3.5, top: -2 }];
+  for (let i = 0; i < 60; i++) movePlayer(g, { jump: 1 }, 1 / 60, roof); assert.ok(p.y <= -3.6 + .001);
+});
+
+test('soaking chills the survivor and proximity to a lit campfire speeds recovery', () => {
+  const g = newGame();
+  g.player.swimming = true;
+  for (let i = 0; i < 800; i++) updateSurvival(g, .1);
+  assert.equal(g.condition.wet, 1); assert.ok(g.condition.temperature < 36);
+  g.player.swimming = false;
+  const away = structuredClone(g);
+  g.camp.fire = { x: g.player.x + 1, z: g.player.z, burning: true };
+  for (let i = 0; i < 160; i++) { updateSurvival(g, .1); updateSurvival(away, .1); }
+  assert.ok(g.condition.temperature > away.condition.temperature && g.condition.wet < away.condition.wet);
+});
+test('bleeding persists across reload and dressing consumes exactly two fiber once for a minor wound', () => {
+  const g = newGame(), store = new Map(), storage = { setItem: (k,v) => store.set(k,v), getItem: k => store.get(k) };
+  Object.assign(g.condition, { bleeding: .5, injury: .35, fatigue: .25 });
+  updateSurvival(g, 1); assert.ok(g.health < 100); saveGame(g, storage);
+  const restored = loadGame(storage, testWorld()); assert.deepEqual(restored.condition, g.condition);
+  assert.equal(module.exports.bandage(restored).ok, false); assert.ok(restored.condition.bleeding);
+  restored.inventory.fiber = 3; assert.ok(module.exports.bandage(restored).ok);
+  assert.equal(restored.inventory.fiber, 1); assert.equal(restored.condition.bleeding, 0);
+  assert.equal(module.exports.bandage(restored).ok, false); assert.equal(restored.inventory.fiber, 1);
+  const old = JSON.parse(store.get(SAVE_KEY)); delete old.condition; store.set(SAVE_KEY, JSON.stringify(old));
+  assert.deepEqual(loadGame(storage, testWorld()).condition, newGame().condition);
+});
+test('crouching lowers the eye and walk speed, then standing restores height', () => {
+  const g = newGame(); tick(g, { crouch: 1, forward: 1, sprint: 1 }, .6);
+  assert.ok(g.player.crouching && !g.player.running && g.stamina === 100);
+  assert.ok(Math.hypot(g.player.vx,g.player.vz) < 1.5);
+  assert.ok(g.player.y - ground(g.player.x,g.player.z) < 1.23);
+  tick(g, {}, .8); assert.ok(Math.abs(g.player.y - ground(g.player.x,g.player.z) - 1.7) < .01);
+});
+test('sleep restores fatigue without skipping time and movement wakes the player', () => {
+  const w = campWorld(), g = stocked(); buildAt(g,w,findSite(g,w)); faceCamp(g,'tent');
+  g.condition.fatigue = .6; assert.ok(camp.campAction(g,w,'tent','sleep').ok);
+  const before = g.elapsed; camp.stepAdventure(g,{},.1,w); updateSurvival(g,.1);
+  assert.ok(g.sleeping && g.condition.fatigue < .6); assert.equal(g.elapsed,before+.1);
+  camp.stepAdventure(g,{forward:1},.1,w); updateSurvival(g,.1);
+  assert.ok(!g.sleeping && !g.resting);
+});
+
+test('land rigs produce finite, separate poses with the ankle pinned to its sampled step', () => {
+  const { BONE_COUNT, writeSkeleton, FOOTPRINTS } = module.exports;
+  const list = makeCreatures(), poses = new Float32Array(list.length * BONE_COUNT * 16).fill(NaN);
+  for (const c of list.filter(c => c.role !== 'marine')) {
+    c.gaitStrength = 1; c.gait = 1.1; c.turnRate = .2; c.lookYaw = .3;
+    groundCreature(c, .1); writeSkeleton(poses, c, 15, gaitStep);
+    const base = c.id * BONE_COUNT * 16;
+    assert.ok(poses.subarray(base, base+BONE_COUNT*16).every(Number.isFinite));
+    for (const [leg, [,z]] of FOOTPRINTS[c.species].entries()) {
+      const step = gaitStep(c,leg), index = base + (3 + leg*3)*16;
+      const y = .09 * poses[index+5] + z * poses[index+9] + poses[index+13];
+      assert.ok(Math.abs(y - (.09 + c.feet[leg] + step.lift)) < .00001);
+    }
+    assert.notDeepEqual(poses.slice(base+13*16,base+14*16),poses.slice(base+15*16,base+16*16));
+    assert.notDeepEqual(poses.slice(base+17*16,base+18*16),poses.slice(base+21*16,base+22*16));
+  }
+});
+test('stance compensates forward motion at every heading and scale', () => {
+  const data = new Float32Array(36);
+  for (const c of makeCreatures().filter(a => a.role !== 'marine')) for (const yaw of [-2.7,-1.57,0,.9,2.6]) {
+    Object.assign(c, { yaw, gait: .15, gaitStrength: 1, pitch: 0, roll: 0 });
+    writeTransform(data,0,c);
+    const before = gaitStep(c,0);
+    c.gait += .5;
+    const after = gaitStep(c,0), distance = .5 * c.stride * c.scale / (2 * Math.PI);
+    assert.ok(before.stance && after.stance);
+    assert.ok(Math.abs(distance * Math.sin(yaw) + data[8] * (after.z-before.z)) < 1e-6);
+    assert.ok(Math.abs(-distance * Math.cos(yaw) + data[10] * (after.z-before.z)) < 1e-6);
+  }
+});
+test('imported quadrupeds have four independently skinned soles', () => {
+  const meshes = detailedAnimals();
+  for (const key of ['stego','brachio']) {
+    const v = meshes[key].vertices, counts = [0,0,0,0];
+    for (let i = 0; i < v.length; i+=16) {
+      if (v[i+1] < .22 && v[i+15] > .75 && v[i+9]>=10 && v[i+9]<=13) counts[v[i+9]-10]++;
+    }
+    assert.ok(counts.every(x => x > 20), key + ' sole counts ' + counts);
+  }
+});
+test('skull and jaw triangles face the same direction as their vertex normals', () => {
+  const meshes = detailedAnimals();
+  for (const key of ['allo', 'cerato', 'diplo', 'crypto']) {
+    const {vertices: v, indices: ids} = meshes[key];
+    let count = 0;
+    for (let t = 0; t < ids.length; t += 3) {
+      const a = ids[t]*16, b = ids[t+1]*16, c = ids[t+2]*16;
+      if (v[a+9] < 15 || v[a+9] > 16 || v[a+10] !== 0 || v[a+11] !== 0) continue;
+      const x = v[b]-v[a], y = v[b+1]-v[a+1], z = v[b+2]-v[a+2];
+      const u = v[c]-v[a], w = v[c+1]-v[a+1], h = v[c+2]-v[a+2];
+      const normal = i => v[a+i] + v[b+i] + v[c+i];
+      const dot = (y*h-z*w)*normal(3) + (z*u-x*h)*normal(4) + (x*w-y*u)*normal(5);
+      assert.ok(dot > 0, key + ' inward triangle ' + t/3);
+      count++;
+    }
+    assert.ok(count > 100, key);
+  }
+});
+test('turns and bite windup propagate through the articulated jaw', () => {
+  const {BONE_COUNT, writeSkeleton} = module.exports, c=makeCreatures().find(c => c.role==='hunter');
+  const pose = new Float32Array((c.id+1)*BONE_COUNT*16), index=(c.id*BONE_COUNT+16)*16;
+  writeSkeleton(pose,c,1,gaitStep); const closed=pose.slice(index,index+16);
+  c.state='Attacking'; c.attackWindup=.275; writeSkeleton(pose,c,1,gaitStep);
+  assert.ok(Math.abs(pose[index+6]-closed[6])>.2);
+  c.attackWindup=.55; writeSkeleton(pose,c,1,gaitStep);
+  assert.deepEqual(pose.slice(index,index+16),closed);
 });

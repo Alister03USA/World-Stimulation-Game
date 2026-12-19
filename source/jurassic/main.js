@@ -1,12 +1,15 @@
 /*! World Stimulation Game. Based on Abyssal Garden by Maksymilian Dendura (MIT). */
-import { makeWorld, makeCreatures, ground, SPECIES, FLORA, WATER_SOURCES, CACHES, LANDMARKS, MAP_SPAN, regionAt, DAY_SECONDS } from './world.js';
+import { makeWorld, makeCreatures, ground, SPECIES, FLORA, WATER_SOURCES, CACHES, LANDMARKS, MAP_SPAN, regionAt, DAY_SECONDS, requiredObserved, REQUIRED_SPECIES } from './world.js';
 import { newGame, movePlayer, updateCreatures, updateSurvival, eat, inspect, saveGame, loadGame, SAVE_KEY } from './simulation.js';
 import { makeRenderer } from './renderer.js';
+import { conditionText } from './condition.js';
 import { makeAudio } from './audio.js';
-import { portraits } from './portraits.js';
+import { oceanPortraits, portraits } from './portraits.js';
 import { resolveTarget, useTarget, useTool, equip, stepAdventure, placementSite, placementCheck, placeStructure, rebuildCampColliders } from './camping.js';
+import { firstPersonView, updateField } from './survivor.js';
 import { syncAdventure } from './adventure-world.js';
 import { makeCampingUI } from './camping-ui.js';
+import { OCEAN_LIFE, inspectOcean, stepOcean, resetOcean, diveStatus } from './ocean.js';
 import { weatherAt, rainExposure } from './weather.js';
 
 const $ = id => document.getElementById(id), canvas = $('world'), audio = makeAudio();
@@ -42,10 +45,10 @@ function setPause(value) {
 }
 function clearInput() { for (const k of Object.keys(input)) input[k] = 0; game.player.vx = game.player.vz = 0; touchForward = touchStrafe = 0; movePointer = lookPointer = null; moveOrigin = lastLook = null; $('stick-knob').style.transform = ''; }
 function restart() {
-  game = newGame();
+  game = newGame(); resetOcean(world); audio.reset();
   campUI.close(false); rebuildCampColliders(game, world); syncAdventure(game, world);
   // Preserve the objects held by the renderer's instance groups when starting again.
-  makeCreatures().forEach((fresh, i) => Object.assign(creatures[i], fresh));
+  makeCreatures().forEach((fresh, i) => { Object.assign(creatures[i], fresh); delete creatures[i].defendUntil; delete creatures[i].resistUntil; });
   try { localStorage.removeItem(SAVE_KEY); } catch {}
   $('outcome').hidden = true; $('guide').hidden = true; $('atlas').hidden = true; $('enter').disabled = false; updateJournal(); drawMap(); updateHUD(); setPause(false); toast('A new expedition begins. Your first supplies are nearby.');
 }
@@ -61,17 +64,20 @@ function keyAction(code) {
   if (code === 'KeyV') { const muted = audio.toggle(); $('sound').textContent = muted ? 'Sound off' : 'Sound on'; return; }
   if (paused || game.dead || game.won) return;
   if (game.placement && ['KeyT', 'KeyZ', 'KeyX'].includes(code)) { if (code === 'KeyT') game.placement.yaw += Math.PI / 12; else game.placement.distance = Math.max(2, Math.min(8, game.placement.distance + (code === 'KeyX' ? .5 : -.5))); return; }
+  if (code === 'KeyZ' && !game.placement && !game.player.climb && !game.player.swimming) input.crouch = !input.crouch;
+  if (code === 'KeyH') $('display-mode').click();
   if (code === 'KeyE') action(game.placement ? placeStructure(game, world) : useTarget(game, world));
   if (code === 'KeyQ') action(useTool(game, world, creatures));
   if (['Digit1', 'Digit2', 'Digit3'].includes(code)) action(equip(game, ['hands', 'hatchet', 'spear'][Number(code.slice(-1)) - 1]));
   if (code === 'KeyR') toast(eat(game));
   if (code === 'KeyF') {
-    const animal = inspect(game, creatures);
+    const large = inspect(game, creatures, world.colliders), small = inspectOcean(game, world);
+    const animal = small && (!large || Math.hypot(small.x - game.player.x, small.y - game.player.y, small.z - game.player.z) < Math.hypot(large.x - game.player.x, large.y - game.player.y, large.z - game.player.z)) ? small : large;
     if (!animal) toast('Face a nearby animal and try again. Enter the water to observe marine life.');
     else {
-      const fresh = !game.discovered.includes(animal.species);
-      if (fresh) game.discovered.push(animal.species);
-      toast(`${SPECIES[animal.species].name} ${fresh ? 'added to your field journal' : 'already recorded'}.`);
+      const records = animal.kind ? game.oceanObserved : game.discovered, id = animal.kind || animal.species, fresh = !records.includes(id);
+      if (fresh) records.push(id);
+      toast(`${animal.kind ? OCEAN_LIFE.find(s => s.id === animal.kind).name : SPECIES[animal.species].name} ${fresh ? 'added to your field journal' : 'already recorded'}.`);
       updateJournal(); saveGame(game);
     }
   }
@@ -113,6 +119,21 @@ for (const [id, action] of [['touch-jump', 'jump'], ['touch-dive', 'dive'], ['to
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) $(id).addEventListener(event, () => { input[action] = 0; });
 }
 for (const [id, code] of [['touch-use', 'KeyE'], ['touch-eat', 'KeyR'], ['touch-observe', 'KeyF']]) $(id).onclick = () => keyAction(code);
+const preference = (key, fallback) => {
+  try { return localStorage.getItem('coast-' + key) || fallback; } catch { return fallback; }
+};
+function setDisplay(mode) {
+  document.body.classList.toggle('immersive', mode === 'minimal');
+  $('display-mode').textContent = mode === 'minimal' ? 'HUD · Minimal' : 'HUD · Full';
+  try { localStorage.setItem('coast-hud', mode); } catch {}
+}
+setDisplay(preference('hud', 'minimal'));
+$('display-mode').onclick = () => setDisplay(document.body.classList.contains('immersive') ? 'full' : 'minimal');
+$('quality').value = preference('quality', 'auto');
+$('quality').onchange = () => {
+  renderer?.setQuality($('quality').value);
+  try { localStorage.setItem('coast-quality', $('quality').value); } catch {}
+};
 $('enter').onclick = () => setPause(false); $('pause').onclick = () => setPause(true); $('new-game').onclick = restart;
 $('retry').onclick = () => location.reload(); $('restart').onclick = restart;
 $('journal').onclick = () => keyAction('KeyJ'); $('guide-close').onclick = () => { $('guide').hidden = true; $('enter').focus(); };
@@ -121,7 +142,7 @@ $('sound').onclick = () => { audio.start(); keyAction('KeyV'); };
 addEventListener('pagehide', () => { if (ready && !game.dead && !game.won) saveGame(game); });
 
 function updateJournal() {
-  $('journal-count').textContent = `${game.discovered.length} / ${SPECIES.length}`;
+  $('journal-count').textContent = `${requiredObserved(game)} / ${REQUIRED_SPECIES.length}`;
   $('journal-entries').replaceChildren(...SPECIES.map((s, i) => {
     const article = document.createElement('article'), discovered = game.discovered.includes(i);
     article.className = discovered ? 'record observed' : 'record';
@@ -131,6 +152,11 @@ function updateJournal() {
     const type = document.createElement('p'); type.className = 'record-type'; type.textContent = s.kind;
     const text = document.createElement('p'); text.textContent = s.detail;
     article.append(image, label, heading, type, text); return article;
+  }));
+  $('ocean-progress').textContent = `Optional ocean discoveries: ${game.oceanObserved.length + [6, 7].filter(i => game.discovered.includes(i)).length} / 5 · New marine reptiles appear above`;+
+  $('ocean-entries').replaceChildren(...OCEAN_LIFE.map(s => {
+    const card = document.createElement('article'), image = document.createElement('img'), heading = document.createElement('h3'), label = document.createElement('span'), text = document.createElement('p');
+    card.className = 'record' + (game.oceanObserved.includes(s.id) ? ' observed' : ''); image.src = oceanPortraits[s.id]; image.alt = `${s.name} — view of the game model`; image.width = 640; image.height = 400; image.className = 'animal-portrait'; image.loading = 'lazy'; heading.textContent = s.name; label.className = 'eyebrow'; label.textContent = game.oceanObserved.includes(s.id) ? 'Observed · optional' : 'Not yet observed · optional'; text.textContent = s.detail; card.append(image, label, heading, text); return card;
   }));
   $('world-entries').replaceChildren(...LANDMARKS.map(place => {
     const card = document.createElement('article'), title = document.createElement('h3'), text = document.createElement('p');
@@ -178,12 +204,16 @@ function updateHUD() {
   for (const key of ['health', 'stamina', 'hunger', 'thirst', 'oxygen']) {
     const value = Math.ceil(game[key]); $(`${key}-value`).textContent = value; $(`${key}-bar`).style.width = `${value}%`; $(`${key}-stat`).classList.toggle('low', value < 25);
   }
+  const dive = diveStatus(game); $('dive-info').hidden = game.player.y >= 0; $('dive-info').textContent = `${dive.depth.toFixed(1)} m deep${dive.surfaceNow ? ' · SURFACE NOW' : ' · Space to ascend'}`; $('dive-info').style.color = dive.surfaceNow ? '#ffd18b' : '#b6d9da';
   $('oxygen-stat').hidden = game.player.y >= 0 && game.oxygen >= 100;
   const degrees = ((game.player.yaw * 180 / Math.PI) % 360 + 360) % 360;
   $('heading').textContent = `${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(degrees / 45) % 8]}  ${Math.round(degrees)}°`;
   const hour = ((game.clock / DAY_SECONDS * 24 + 6) % 24), minutes = Math.floor((hour % 1) * 60);
   $('clock').textContent = `${String(Math.floor(hour)).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
   $('daylight-label').textContent = hour > 6 && hour < 18 ? 'Daylight' : 'Nightfall';
+  $('body-condition').textContent = conditionText(game);
+  document.body.classList.toggle('sleeping', !!game.sleeping && !game.dead);
+  $('body-condition').classList.toggle('urgent', game.condition.bleeding > 0 || game.condition.temperature < 35.8);
   $('weather-label').textContent = weatherAt(game.elapsed).label;
   const h = ground(game.player.x, game.player.z), wet = game.player.y < 0;
   $('biome').textContent = regionAt(game.player.x, game.player.z, h);
@@ -191,19 +221,20 @@ function updateHUD() {
   $('ration-count').textContent = game.rations;
   $('survived').textContent = `${Math.floor(game.elapsed / 60)}m ${String(Math.floor(game.elapsed % 60)).padStart(2, '0')}s`;
   $('day-progress').style.width = `${Math.min(100, game.elapsed / DAY_SECONDS * 100)}%`;
-  const tasks = [game.supplied, game.drank, game.discovered.length === SPECIES.length, game.elapsed >= DAY_SECONDS];
+  const tasks = [game.supplied, game.drank, requiredObserved(game) === REQUIRED_SPECIES.length, game.elapsed >= DAY_SECONDS];
   tasks.forEach((done, i) => { $(`task-${i}`).classList.toggle('done', done); $(`task-${i}`).querySelector('span').textContent = done ? '✓' : '○'; });
-  $('species-progress').textContent = `${game.discovered.length}/${SPECIES.length}`;
+  $('species-progress').textContent = `${requiredObserved(game)}/${REQUIRED_SPECIES.length}`;
   const target = resolveTarget(game, world), site = placementSite(game), reason = site ? placementCheck(game, world, site) : '';
   $('interaction').hidden = !target || !!game.placement;
   $('interaction-text').textContent = target?.label || '';
   campUI.update(site ? `${reason || 'Valid site · E to build'} · T rotate · Z/X nearer/farther · Esc cancel` : '');
-  seen = inspect(game, creatures); $('animal').hidden = !seen;
+  seen = inspect(game, creatures, world.colliders); $('animal').hidden = !seen;
   if (seen) { const s = SPECIES[seen.species]; $('animal-name').textContent = s.name; $('animal-state').textContent = `${s.kind} · ${seen.state.toLowerCase()} · F to observe`; }
-  const threat = creatures.find(c => ['Watching', 'Stalking', 'Chasing', 'Tracking', 'Attacking', 'Recovering'].includes(c.state) && Math.hypot(c.x - game.player.x, c.z - game.player.z) < 34);
+  const smallSeen = inspectOcean(game, world); if (smallSeen && (!seen || Math.hypot(smallSeen.x - game.player.x, smallSeen.y - game.player.y, smallSeen.z - game.player.z) < Math.hypot(seen.x - game.player.x, seen.y - game.player.y, seen.z - game.player.z))) { $('animal').hidden = false; $('animal-name').textContent = OCEAN_LIFE.find(s => s.id === smallSeen.kind).name; $('animal-state').textContent = `${smallSeen.panic ? 'Scattering' : 'Swimming'} · F to observe`; }
+  const threat = creatures.find(c => ['Watching', 'Stalking', 'Investigating', 'Chasing', 'Tracking', 'Attacking', 'Recovering'].includes(c.state) && Math.hypot(c.x - game.player.x, c.z - game.player.z) < 34);
   $('warning').hidden = !threat;
   if (threat) $('warning').textContent = `${SPECIES[threat.species].name.toUpperCase()} · ${threat.state.toUpperCase()} · ${SPECIES[threat.species].role === 'hunter' ? 'Keep your distance or reach the water' : 'Give it space'}`;
-  $('fps').textContent = `${Math.round(fps)} fps`; drawMap();
+  $('fps').textContent = `${Math.round(fps)} fps`; if (!document.body.classList.contains('immersive')) drawMap();
 }
 
 function endGame() {
@@ -211,7 +242,7 @@ function endGame() {
   paused = true; clearInput(); if (document.pointerLockElement) document.exitPointerLock();
   $('menu').hidden = true; $('guide').hidden = true; $('outcome').hidden = false; $('hud').inert = true; document.body.classList.remove('playing');
   $('outcome-title').textContent = game.dead ? 'The coast endured.' : 'You belong to the coast.';
-  $('outcome-text').textContent = game.dead ? `Your expedition lasted ${Math.floor(game.elapsed / 60)}m ${Math.floor(game.elapsed % 60)}s. Start again, keep supplies close, and give predators space.` : `You survived a full day, found fresh water and supplies, and recorded all ${SPECIES.length} Jurassic animals. Your first expedition is complete.`;
+  $('outcome-text').textContent = game.dead ? `Your expedition lasted ${Math.floor(game.elapsed / 60)}m ${Math.floor(game.elapsed % 60)}s. Start again, keep supplies close, and give predators space.` : `You survived a full day, found fresh water and supplies, and recorded all ${REQUIRED_SPECIES.length} required Jurassic animals. Your first expedition is complete.`;
   audio.update(false, false, true); try { localStorage.removeItem(SAVE_KEY); } catch {}
   $('restart').focus();
 }
@@ -222,20 +253,25 @@ function frame(now) {
   if (!paused) {
     if (movePointer !== null) { input.forward = Math.max(0, touchForward); input.backward = Math.max(0, -touchForward); input.right = Math.max(0, touchStrafe); input.left = Math.max(0, -touchStrafe); }
     const steps = Math.max(1, Math.ceil(dt / .016));
-    for (let i = 0; i < steps; i++) { if (!stepAdventure(game, input, dt / steps, world)) movePlayer(game, input, dt / steps, world.colliders); updateCreatures(game, creatures, dt / steps, world.colliders); updateSurvival(game, dt / steps); if (game.dead || game.won) break; }
+    for (let i = 0; i < steps; i++) { if (!stepAdventure(game, input, dt / steps, world)) movePlayer(game, input, dt / steps, world.colliders); updateCreatures(game, creatures, dt / steps, world.colliders); stepOcean(game, world, creatures, dt / steps); updateSurvival(game, dt / steps); if (game.dead || game.won) break; }
     toastTime -= dt; if (toastTime <= 0) $('toast').classList.remove('visible');
     saveTime += dt; if (saveTime > 10) { saveGame(game); saveTime = 0; }
     if (game.dead || game.won) endGame();
   }
   hudTime += rawDt; renderTime += rawDt; frames++;
-  if (hudTime > .15) { fps += ((1 / Math.max(.001, rawDt)) - fps) * .1; updateHUD(); hudTime = 0; }
+  if (!paused && hudTime > .15) { fps += ((1 / Math.max(.001, rawDt)) - fps) * .1; updateHUD(); hudTime = 0; }
   // Cap at 60 fps, and 10 fps while paused; avoid running the GPU at the display's maximum refresh rate.
-  if (renderTime >= (paused ? .1 : 1 / 60) - .001) {
+  if (renderTime >= (paused ? .5 : 1 / 60) - .001) {
     const day = .10 + .90 * Math.max(0, Math.sin(game.clock / DAY_SECONDS * Math.PI * 2 + .23));
     const weather = weatherAt(game.elapsed), exposure = rainExposure(game.player, game.camp.tent);
-    syncAdventure(game, world); renderer.render(game.player, game.clock, day, game.damage, renderTime, game.dead || game.won ? null : game.camp.fire, weather, exposure); renderTime = 0;
+    updateField(game, world, creatures);
+    const view = firstPersonView(game, Math.min(.1, renderTime), paused);
+    syncAdventure(game, world, view);
+    renderer.render(view, game.clock, day, game.damage, renderTime, game.dead || game.won ? null : game.camp.fire, weather, exposure, paused);
+    renderTime = 0;
     const fire = game.camp.fire, fireVolume = fire?.burning ? 1 / (1 + Math.hypot(game.player.x - fire.x, game.player.z - fire.z) ** 2 * .1) : 0;
-    audio.update(game.player.y < 0, ground(game.player.x, game.player.z) < 5, paused, fireVolume, weather, exposure);
+    audio.update(game.player.y < 0, ground(game.player.x, game.player.z) < 5, paused, fireVolume, weather, exposure, game.player.y);
+    if (!paused) audio.listen(game, creatures, weather, ground(game.player.x, game.player.z));
   }
 }
 
@@ -245,6 +281,7 @@ async function boot() {
     world = makeWorld(); game = loadGame(undefined, world) || newGame(); rebuildCampColliders(game, world); syncAdventure(game, world); $('load-progress').value = .65;
     $('status').textContent = 'Bringing the Jurassic to life…';
     renderer = await makeRenderer(canvas, world, creatures, fail);
+    renderer.setQuality($('quality').value);
     // Reset by copying into the existing GPU instance objects, not by replacing their references.
     const animalRefs = [...creatures]; renderer.resetCreatures = next => animalRefs.forEach((o, i) => { Object.assign(o, next[i]); creatures[i] = o; });
     prepareMap(); updateJournal(); updateHUD(); $('loading').hidden = true; $('menu').hidden = false;
@@ -256,13 +293,14 @@ async function boot() {
     } });
     if (__DEV__) {
       const panel = document.createElement('aside'); panel.id = 'dev-tools'; panel.hidden = true;
-      panel.style.cssText = 'position:fixed;top:75px;left:50%;transform:translateX(-50%);z-index:30;display:none;flex-wrap:wrap;justify-content:center;width:min(1000px,94vw);gap:4px;background:#102019;padding:8px';
+      panel.style.cssText = 'position:fixed;top:75px;left:50%;transform:translateX(-50%);z-index:30;display:none;flex-wrap:wrap;justify-content:center;width:min(1000px,94vw);max-height:calc(100vh - 100px);overflow:auto;gap:4px;background:#102019;padding:8px';
       const poses = [
         ['Coast', 56, 32, -.9, -.06, null], ['Stegosaurus', 51, 29, -.55, .025, null],
         ['Brachiosaurus', 26, -10, -.7, .19, null], ['Diplodocus', -35, 48, -.8, .05, null], ['Ceratosaurus', -61, -9, -.65, .04, null],
         ['River Gate', -240, 65, -.7, .08, null], ['Wetlands', -148, 290, -.7, 0, null], ['Uplands', -390, -245, .70, .20, null], ['Lagoon', 320, 215, -.5, -.07, -4], ['River spring', -208, 23, -.5, -.2, null],
         ['Spring', 29, 14, -.8, -.35, null], ['Predator', -23, -15, -.5, -.05, null],
         ['Forest floor', -110, 68, -.8, -.24, null], ['Conifer grove', -118, 81, -.4, .24, null],
+        ['Shell Garden', 112, 40, 0, -.2, -3], ['Lagoon reef', 260, 180, 0, -.05, -6], ['Sunken Arch', 345, 217, 0, 0, -5], ['Ophthalmosaurus', 267, 158, 0, 0, -7], ['Offshore predator', 445, 217, 0, 0, -12],
         ['Dive', 130, 34, .3, 0, -4], ['Surface', 130, 34, -1.5, 0, .65]
       ];
       for (const [name, x, z, yaw, pitch, y] of poses) {
@@ -276,6 +314,17 @@ async function boot() {
       const fixture = (name, run) => { const b = document.createElement('button'); b.textContent = name; b.onclick = run; panel.append(b); };
       for (const [name, time] of [['Clear', 60], ['Cloudy', 155], ['Rain', 255], ['Mist', 425]]) fixture('Weather: ' + name, () => { game.elapsed = time; updateHUD(); });
       for (const item of ['wood', 'stone', 'fiber', 'timber']) fixture('Next ' + item, () => { const n = world.adventure.nodes.filter(n => !game.depleted.includes(n.id) && (item === 'timber' ? n.requires : n.item === item && !n.requires)).sort((a, b) => Math.hypot(a.x - 56, a.z - 32) - Math.hypot(b.x - 56, b.z - 32))[0]; if (n) viewPoint({ ...n, y: n.y + .25 }); });
+      for (const [label,time] of [['Sunrise',6],['Midday',155],['Golden hour',300],['Moonlight',490]]) fixture(label, () => { game.clock = time; updateHUD(); });
+      for (const species of [0,1,3,4,5]) fixture('Profile · ' + SPECIES[species].name, () => {
+        const c = creatures.find(a => a.species === species), distance = c.role === 'giant' ? 15 : c.role === 'hunter' ? 10 : 6.8;
+        const x = c.x + Math.cos(c.yaw)*distance, z = c.z + Math.sin(c.yaw)*distance, y = ground(x,z)+1.7;
+        Object.assign(game.player, { x,y,z,yaw:c.yaw-Math.PI/2,pitch:Math.atan2(c.y+SPECIES[species].viewHeight-y,distance),climb:null,swimming:false,vx:0,vy:0,vz:0 });
+        updateHUD();
+      });
+      for (const held of ['hands','hatchet','spear']) fixture('Hold ' + held, () => {
+        if (held !== 'hands') game.tools[held] = true;
+        game.equipped = held; game.toolMotion = 0; updateHUD();
+      });
       fixture('Climb entry', () => viewPoint({ ...world.adventure.climbs[0], y: world.adventure.climbs[0].y + 1.4 }, 1.8));
       fixture('Supply cache', () => viewPoint({ ...CACHES[0], y: ground(CACHES[0].x, CACHES[0].z) + .65 }, 2));
       fixture('Camp site view', () => {
@@ -290,7 +339,7 @@ async function boot() {
         toast('No free campsite found near this fixture.');
       });
       for (const type of ['tent', 'fire', 'chest']) fixture('Face ' + type, () => { const c = game.camp[type]; if (!c) return; const x = c.x - Math.sin(c.yaw) * (type === 'tent' ? 1.9 : 0), z = c.z - Math.cos(c.yaw) * (type === 'tent' ? 1.9 : 0); viewPoint({ x, z, y: c.y + (type === 'tent' ? .9 : .55) }, type === 'tent' ? -2 : 2); });
-      fixture('Advance world 12s', () => { if (paused) return; for (let i = 0; i < 750; i++) { if (!stepAdventure(game, {}, .016, world)) movePlayer(game, {}, .016, world.colliders); updateCreatures(game, creatures, .016, world.colliders); updateSurvival(game, .016); if (game.dead || game.won) break; } updateHUD(); });
+      fixture('Advance world 12s', () => { if (paused) return; for (let i = 0; i < 750; i++) { if (!stepAdventure(game, {}, .016, world)) movePlayer(game, {}, .016, world.colliders); updateCreatures(game, creatures, .016, world.colliders); stepOcean(game, world, creatures, .016); updateSurvival(game, .016); if (game.dead || game.won) break; } updateHUD(); });
       addEventListener('keydown', e => { if (e.code === 'Backquote') { panel.hidden = !panel.hidden; panel.style.display = panel.hidden ? 'none' : 'flex'; } });
     }
   } catch (error) { console.error(error); fail(error.message); }

@@ -49,3 +49,13 @@ The forest detail pass adds only code-authored geometry and procedural surface p
 Resource bundles, tools, woven tent, fire, chest, climbing branches, flame/smoke geometry and crackling audio are code-authored under the project MIT license. No new external artwork or audio is bundled for this survival loop.
 
 Weather sky patterns, rain streaks, damp shading and pooled rain/wind audio are code-authored under MIT; no external weather assets were added.
+
+## Environment materials
+
+Poly Haven [CC0 asset license](https://polyhaven.com/license). These 1024 px diffuse, OpenGL normal and packed ambient occlusion/roughness/metalness maps were downloaded from the Poly Haven files API and recompressed as JPEGs for the standalone game. All maps are embedded at build time.
+
+- [Forest Ground 04](https://polyhaven.com/a/forest_ground_04)
+- [Forest Ground 06](https://polyhaven.com/a/forest_ground_06)
+- [Coast Sand 02](https://polyhaven.com/a/coast_sand_02)
+- [Pine Bark](https://polyhaven.com/a/pine_bark)
+- [Rock Face 03](https://polyhaven.com/a/rock_face_03)

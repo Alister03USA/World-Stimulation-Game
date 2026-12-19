@@ -13,7 +13,9 @@ export function weatherAt(elapsed) {
   const previous = phase ? phase - 1 : DURATIONS.length - 1, a = phaseValues(previous, phase ? cycle : cycle - 1), b = phaseValues(phase, cycle);
   const t = Math.min(1, local / 28), blend = t * t * (3 - 2 * t), values = b.map((v, i) => mix(a[i], v, blend));
   const [cloud, rain, fog, wind, wetness] = values, direction = .65 + Math.sin(time / 130) * .6;
-  return { time, phase, label: NAMES[phase], cloud, rain, fog, wind, wetness, windX: Math.cos(direction), windZ: Math.sin(direction) };
+  const strike = (time + 9) % 31;
+  const flash = rain * (Math.exp(-strike * 10) + .38 * Math.exp(-Math.abs(strike - .24) * 20));
+  return { time, phase, flash, label: NAMES[phase], cloud, rain, fog, wind, wetness, windX: Math.cos(direction), windZ: Math.sin(direction) };
 }
 export function rainExposure(player, tent) {
   if (player.y < 0) return 0;

@@ -1,5 +1,11 @@
 # Jurassic Coast handoff
 
+## Dinosaur animation and lighting
+
+Five land species now use a joint palette shared by the visible and shadow passes. `skeleton.js` solves the leg poses and builds neck, jaw and tail motion. Rebuild the generated skin maps with `npm run assets:scales` in `source/`. After sculpt changes, run `npm run assets:sculpt`, `npm run assets:portraits` and `npm run build`.
+
+Use **High** to check the bloom pass. In the development build, press backtick and choose a time of day and a species profile. These move the player in the live world, so predators can attack. The gaits are procedural and foot contact remains approximate on steep slopes and sharp turns.
+
 Expanded world milestone: a bounded world about 1.2 km across, five principal regions, 32 animals, four springs, four provision caches, four landmarks, and nearby/overview maps. Player acceleration, shoreline transitions, stance-foot compensation and obstacle recovery improve movement. The default `index.html` is the game; `abyssal.html` preserves the original underwater demo.
 
 Run `npm ci`, `npm test`, `npm run build`, and `npm start` from `source/`. The local preview is http://127.0.0.1:4173. Build `dev.html` with `npm run build:dev`; backtick opens its development viewpoints. Test fixtures are excluded from release builds.
@@ -8,7 +14,7 @@ Implementation is in `source/jurassic/`. The source math helpers and original MI
 
 The two imported CC0 animals use embedded texture maps; the other four use offline-baked authored sculpt meshes. Rendering includes dynamic sun shadows, surface normals, roughness and procedural deformation. Edit `appearance.js` and the helpers in `sculpt.js` then run `npm run assets:sculpt` before rebuilding. Imported GLB conversion instructions, provenance and hashes are in `THIRD_PARTY.md` and `source/assets/manifest.json`.
 
-Existing three-animal saves retain those observations; all six are now required to finish. Known limits: procedural animation rather than full skeleton rigs, basic AI, bounded terrain, desktop-focused validation, no hunting, tree felling or multiplayer, and player saves without persistent creature locations. Next playtest: an uninterrupted full day, checking giant-animal movement and survival balance across all six encounters.
+Existing three-animal saves retain those observations; all six are now required to finish. Known limits: procedural animation with approximate ground contacts, basic AI, bounded terrain, desktop-focused validation, no hunting, tree felling or multiplayer, and player saves without persistent creature locations. Next playtest: an uninterrupted full day, checking giant-animal movement and survival balance across all six encounters.
 
 Behavior lives in `source/jurassic/wildlife.js`: state selection, perception/last-seen memory, herd spacing, drinking, local obstacle steering, gait timing and bounded foot-height corrections. Contact profiles must match the model's leg order. Instance data now includes a continuous gait phase, head pose and four contact offsets. The Stegosaurus mesh was realigned to face its direction of travel and imported leg weights were narrowed to avoid moving tail spikes with the feet.
 
@@ -42,3 +48,9 @@ Next playtest: an uninterrupted expedition with close predator encounters, camps
 ## Weather handoff
 
 Weather now follows expedition elapsed time through clear, cloudy, shower, mist and clearing phases with smooth transitions. No save schema change is needed. weather.js owns the schedule, tent exposure and 76-float uniform packing; shaders.js owns cloud/light/fog, damp surfaces, wind and a 640-streak rain pool. Audio adds pooled rain/wind layers. Release excludes the four development weather fixtures. All 61 tests pass; final Chromium WebGPU startup and rain reload were checked. See WEATHER.md for exact coverage and limits.
+
+## First-person realism pass
+
+The standalone game is index.html. Run npm test, npm run build and npm run build:dev from source. Use npm start for a loopback preview. Survival condition lives in condition.js. survivor.js owns the camera, hands and bounded track and seedling pools. Surfaces 4 through 8 come from surfaces.js. The renderer uploads the existing height grid for shallows and foam. Use Z to crouch, H for full HUD, I for wound dressing and the tent for real-time sleep. Existing version 3 saves accept the optional condition fields.
+
+Marine animals still use procedural deformation. Bare hands share a wrist transform with held tools. Run `npm run assets:hands` after editing `hands.js`. The development menu offers hand, hatchet and spear previews. Audio is synthesized, and terrain and waves use approximate shading and local detail. No cinematic-quality claim, sustained frame-rate target or physical mobile validation.

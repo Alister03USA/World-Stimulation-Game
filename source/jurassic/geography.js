@@ -12,6 +12,8 @@ export const LANDMARKS = [
   { id: 'A', name: 'River Gate', x: -265, z: 40, detail: 'A natural stone arch beside the river valley. Travel west from the starting coast.' },
   { id: 'B', name: 'Needle Ridge', x: -360, z: -280, detail: 'A tall rock spire above the conifer uplands, northwest of the coast.' },
   { id: 'C', name: 'Fern Basin', x: -170, z: 280, detail: 'Tree ferns and horsetails fill the southern wetland, with freshwater and provisions nearby.' },
+  { id: 'E', name: 'Shell Garden', x: 112, z: 35, detail: 'Sandy shallows, 3–8 metres deep, with shell beds, algae and fish. Existing Cryptoclidus encounters remain possible farther out.' },
+  { id: 'F', name: 'Sunken Arch', x: 345, z: 205, detail: 'An open rock passage in the lagoon reef, around 8–15 metres deep. Surface above the arch; the offshore shelf to the east is predator territory.' },
   { id: 'D', name: 'Lagoon Teeth', x: 300, z: 180, detail: 'Rock pinnacles rise from an offshore lagoon southeast of the coast. Bring food before swimming out.' }
 ];
 export const REGIONS = [
